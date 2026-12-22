@@ -1,0 +1,48 @@
+[project]
+name = "anchorkb"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi[standard]>=0.162.0",
+    "uvicorn>=0.55.0",
+    "alembic>=1.16",
+    "email-validator>=2",
+    "pwdlib[argon2]>=0.3.1",
+    "pyjwt>=2.15.1",
+    "pydantic-settings>=2.16.2",
+    "python-multipart>=0.0.20",
+    "jieba==0.42.1",
+    "python-docx>=1.2,<2",
+    "markdown-it-py>=4,<5",
+    "sqlalchemy[asyncio]==2.1.8",
+    "psycopg[binary,pool]==3.3.8",
+    "pgvector==0.5.1",
+    "langgraph==1.2.24",
+    "langgraph-checkpoint-postgres==3.2.1",
+    "pdfplumber>=0.11,<1",
+    "pypdfium2>=4.30,<6",
+    "pydantic>=2,<3",
+    "httpx>=0.28,<1",
+    "python-dotenv>=1,<2",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.17.3", "reportlab>=4"]
+
+[tool.alembic]
+script_location = "%(here)s/alembic"
+prepend_sys_path = ["."]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+markers = ["live_llm: calls the configured DashScope model endpoints"]

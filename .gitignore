@@ -1,0 +1,31 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+
+# Internal Docs & Agent Rules
+docs/
+AGENTS.md
+.tmp/
+
+# Environment & Local Data
+.env
+.env.local
+backend/.env
+frontend/.env.local
+uploads/
+*.log
+
+# IDE
+.idea/
+.vscode/
+.DS_Store
