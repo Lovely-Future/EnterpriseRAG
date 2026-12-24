@@ -52,6 +52,9 @@ v1.0.1版本：
 **整体架构：**
 <img width="1128" height="538" alt="架构" src="https://github.com/user-attachments/assets/d9c943bc-f956-400f-841c-6a104ef0a050" />
 
+**LangGraph编排图：**
+<img width="1062" height="431" alt="LangGraph结构图" src="https://github.com/user-attachments/assets/a87109a3-35ab-403b-9417-94bd40276634" />
+
 **总览：**
 <img width="1272" height="636" alt="总览" src="https://github.com/user-attachments/assets/5da61e8e-2af4-45f9-aaab-81ab66f9dc49" />
 
