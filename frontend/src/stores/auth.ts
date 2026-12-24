@@ -13,13 +13,9 @@ export const useAuth = defineStore('auth', () => {
     sessionStorage.removeItem(key)
   }
   function set(value: Token | null) {
-    const prevId = session.value?.user?.public_id
     session.value = value
     if (value) sessionStorage.setItem(key, JSON.stringify(value))
-    else {
-      sessionStorage.removeItem(key)
-      if (prevId) sessionStorage.removeItem(`anchorkb.chat.sessions.${prevId}`)
-    }
+    else sessionStorage.removeItem(key)
   }
   return { session, set }
 })

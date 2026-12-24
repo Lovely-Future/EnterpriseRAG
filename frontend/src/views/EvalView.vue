@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   Button as TButton,
   Checkbox as TCheckbox,
@@ -445,6 +445,7 @@ const loading = ref(false),
 const dialog = ref(false),
   action = ref<'read' | 'start'>('read'),
   busy = ref(false),
+  runInFlight = ref(false),
   formError = ref(''),
   runId = ref('')
 const form = reactive<RunKey>({ dataset_pid: '', split: 'test', mode: 'naive' })
@@ -473,6 +474,93 @@ const matchingRunOptions = computed(() =>
 )
 
 let generation = 0
+let pollTimer: ReturnType<typeof setInterval> | undefined
+
+function runningRunIds() {
+  return datasetRuns.value
+    .map((r) => r.public_id)
+    .filter((id) => data.value[id]?.status === 'running')
+}
+
+const evalBusy = computed(
+  () =>
+    runInFlight.value ||
+    runningRunIds().length > 0 ||
+    Object.values(data.value).some((r) => r?.status === 'running'),
+)
+
+const evalRunningBanner = computed(() => {
+  if (runInFlight.value && runningRunIds().length === 0) return '正在创建评测运行…'
+  if (runningRunIds().length > 0) return '正在进行评测，完成后将自动刷新结果。'
+  return ''
+})
+
+function stopPoll() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = undefined
+  }
+}
+
+async function pollRunningOnce() {
+  const ids = runningRunIds()
+  if (!ids.length) {
+    stopPoll()
+    runInFlight.value = false
+    return
+  }
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const run = await getRun(id)
+        const receipt = datasetRuns.value.find((r) => r.public_id === id)
+        if (receipt && matches(run, receipt)) data.value[id] = run
+      } catch {
+        /* 轮询瞬时失败可忽略 */
+      }
+    }),
+  )
+  if (!runningRunIds().length) {
+    stopPoll()
+    runInFlight.value = false
+    notice.value = '评测已完成。'
+    window.setTimeout(() => {
+      if (notice.value === '评测已完成。') notice.value = ''
+    }, 5000)
+  }
+}
+
+function ensurePoll() {
+  if (!runningRunIds().length) return
+  runInFlight.value = true
+  if (!pollTimer) {
+    void pollRunningOnce()
+    pollTimer = window.setInterval(() => void pollRunningOnce(), 4000)
+  }
+}
+
+function mergeRunIntoState(r: Receipt, run: Run) {
+  const saved = [
+    r,
+    ...receipts.value.filter(
+      (old) =>
+        old.public_id !== r.public_id && !(groupKey(old) === groupKey(r) && old.mode === r.mode),
+    ),
+  ]
+  receipts.value = saved
+  group.value = groupKey(r)
+  focusMode.value = r.mode
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(saved))
+  } catch {
+    notice.value = '本次结果已载入，浏览器未能保存运行 ID。'
+  }
+  generation++
+  data.value = { ...data.value, [r.public_id]: run }
+  error.value = ''
+  loading.value = false
+}
+
 function matches(run: Run, key: RunKey) {
   return (
     (!run.mode || run.mode === key.mode) &&
@@ -528,6 +616,7 @@ async function refresh() {
           datasetRuns.value.find((r) => !!fresh[r.public_id])
         if (bestTarget) focusMode.value = bestTarget.mode
       }
+      ensurePoll()
     }
   } catch (e) {
     if (ticket === generation) {
@@ -541,6 +630,7 @@ async function refresh() {
 }
 
 function open() {
+  if (evalBusy.value) return
   const r = datasetRuns.value[0] || allCatalog.value[0]
   form.dataset_pid = r?.dataset_pid || ''
   form.split = r?.split || 'test'
@@ -553,49 +643,43 @@ function open() {
 }
 
 async function submit() {
-  if (busy.value) return
-  busy.value = true
+  if (busy.value || evalBusy.value) return
   formError.value = ''
-  notice.value = ''
   const key = { ...form, dataset_pid: form.dataset_pid.trim() }
-  try {
-    const run = action.value === 'read' ? await getRun(runId.value.trim()) : await startRun(key)
-    if (
-      !run.public_id ||
-      !matches(run, key) ||
-      (action.value === 'read' && run.public_id !== runId.value.trim())
-    )
-      throw new Error('请核对运行 ID、数据集、划分与策略。')
-    const r: Receipt = { ...key, public_id: run.public_id }
-    const saved = [
-      r,
-      ...receipts.value.filter(
-        (old) =>
-          old.public_id !== r.public_id && !(groupKey(old) === groupKey(r) && old.mode === r.mode),
-      ),
-    ]
-    receipts.value = saved
-    const switching = group.value !== groupKey(r)
-    group.value = groupKey(r)
-    focusMode.value = r.mode
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(saved))
-    } catch {
-      notice.value = '本次结果已载入，浏览器未能保存运行 ID。'
-    }
-    generation++
-    const previous = data.value
-    data.value = {}
-    for (const record of datasetRuns.value)
-      if (previous[record.public_id]) data.value[record.public_id] = previous[record.public_id]
-    data.value[r.public_id] = run
-    error.value = ''
-    loading.value = false
+
+  if (action.value === 'start') {
     dialog.value = false
-    if (switching && datasetRuns.value.length > 1) await refresh()
+    busy.value = true
+    runInFlight.value = true
+    notice.value = ''
+    try {
+      const run = await startRun(key)
+      if (!run.public_id || !matches(run, key)) throw new Error('请核对数据集、划分与策略。')
+      mergeRunIntoState({ ...key, public_id: run.public_id }, run)
+      if (run.status === 'running') ensurePoll()
+      else runInFlight.value = false
+    } catch (e) {
+      runInFlight.value = false
+      dialog.value = true
+      if (e instanceof ApiError && [404, 405].includes(e.status)) formError.value = '未能创建评测记录。'
+      else formError.value = errorMessage(e)
+    } finally {
+      busy.value = false
+    }
+    return
+  }
+
+  busy.value = true
+  notice.value = ''
+  try {
+    const run = await getRun(runId.value.trim())
+    if (!run.public_id || !matches(run, key) || run.public_id !== runId.value.trim())
+      throw new Error('请核对运行 ID、数据集、划分与策略。')
+    mergeRunIntoState({ ...key, public_id: run.public_id }, run)
+    dialog.value = false
+    if (run.status === 'running') ensurePoll()
   } catch (e) {
-    if (e instanceof ApiError && [404, 405].includes(e.status))
-      formError.value = action.value === 'read' ? '没有找到这条评测记录。' : '未能创建评测记录。'
+    if (e instanceof ApiError && [404, 405].includes(e.status)) formError.value = '没有找到这条评测记录。'
     else formError.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -620,6 +704,7 @@ watch(
 )
 
 onMounted(refresh)
+onBeforeUnmount(stopPoll)
 </script>
 <template>
   <section class="page-shell governance">
@@ -634,7 +719,7 @@ onMounted(refresh)
         <t-button variant="outline" :loading="loading" @click="refresh">
           <template #icon><RefreshIcon /></template>刷新
         </t-button>
-        <t-button theme="primary" @click="open">评测运行</t-button>
+        <t-button theme="primary" :disabled="evalBusy" @click="open">评测运行</t-button>
       </div>
     </header>
 
@@ -647,8 +732,11 @@ onMounted(refresh)
         :options="groups"
         @change="refresh"
       />
+      <p v-if="evalRunningBanner" class="gov-status eval-running-banner" role="status">
+        {{ evalRunningBanner }}
+      </p>
       <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
-      <p v-if="notice" role="status">{{ notice }}</p>
+      <p v-if="!evalRunningBanner && notice" role="status">{{ notice }}</p>
       <p v-if="loading" class="gov-status" role="status">正在读取评测记录…</p>
       <div v-else-if="!error && !modes.some(Boolean)" class="empty panel">
         <span class="empty-badge"><ChartBarIcon /></span>
@@ -1185,6 +1273,15 @@ onMounted(refresh)
   </section>
 </template>
 <style scoped>
+.eval-running-banner {
+  padding: 10px 14px;
+  margin: 0;
+  border-radius: var(--radius-sm, 8px);
+  background: color-mix(in srgb, var(--primary, #0052d9) 10%, transparent);
+  color: var(--primary, #0052d9);
+  font-weight: 600;
+}
+
 .eval-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

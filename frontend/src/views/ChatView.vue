@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import {
   Button as TButton,
   Drawer as TDrawer,
+  MessagePlugin,
   Select as TSelect,
   Switch as TSwitch,
   Textarea as TTextarea,
@@ -19,6 +20,17 @@ import {
   SendIcon,
 } from 'tdesign-icons-vue-next'
 import { errorMessage, libraries, type Library } from '../api/client'
+import {
+  buildSyncBody,
+  createChatSession,
+  deleteChatSession,
+  getChatSession,
+  listChatSessions,
+  mapDetailToStored,
+  putChatSession,
+  quotaMessage,
+  QUOTA_MESSAGE,
+} from '../api/chatSessions'
 import AnswerCard from '../components/chat/AnswerCard.vue'
 import EvidencePane from '../components/chat/EvidencePane.vue'
 import SourceDrawer from '../components/chat/SourceDrawer.vue'
@@ -27,7 +39,9 @@ import {
   compare,
   emptyAnswer,
   liveTrace,
+  activeSessionKey,
   loadStoredSessions,
+  migrationKey,
   modes,
   promptsForLibraries,
   query,
@@ -41,7 +55,7 @@ import {
 import { useAuth } from '../stores/auth'
 
 const auth = useAuth()
-const ownerPid = auth.session?.user?.public_id
+const ownerPid = computed(() => auth.session?.user?.public_id)
 let unmounted = false
 
 const kbs = ref<Library[]>([]),
@@ -109,7 +123,8 @@ const followUpActions = [
 let activeController: AbortController | undefined,
   verifyController: AbortController | undefined,
   turnSeq = Date.now(),
-  syncingSession = false
+  syncingSession = false,
+  syncTimer: ReturnType<typeof setTimeout> | undefined
 
 function makeSession(kbPids: string[]): StoredSession {
   return reactive<StoredSession>({
@@ -121,7 +136,89 @@ function makeSession(kbPids: string[]): StoredSession {
     otherMode: otherMode.value,
     updatedAt: formatClock(new Date()),
     turns: [],
+    serverBacked: false,
   })
+}
+
+function rehydrateSession(raw: StoredSession): StoredSession {
+  return reactive<StoredSession>({
+    ...raw,
+    turns: raw.turns.map((t) =>
+      reactive<StoredTurn>({
+        ...t,
+        verifying: false,
+        verifyFailedTemporary: false,
+        answers: t.answers.map((a) => reactive({ ...a })),
+      }),
+    ),
+  })
+}
+
+function mergeDetailIntoSession(session: StoredSession, detail: ReturnType<typeof mapDetailToStored>) {
+  const prevId = session.id
+  session.id = detail.id
+  session.title = detail.title
+  session.kbPids = detail.kbPids
+  session.mode = detail.mode
+  session.paired = detail.paired
+  session.otherMode = detail.otherMode
+  session.updatedAt = detail.updatedAt
+  session.revision = detail.revision
+  session.serverBacked = true
+  session.turns = detail.turns.map((t) =>
+    reactive<StoredTurn>({
+      ...t,
+      verifying: false,
+      verifyFailedTemporary: false,
+      answers: t.answers.map((a) => reactive({ ...a })),
+    }),
+  )
+  if (activeSessionId.value === prevId) {
+    activeSessionId.value = session.id
+    if (ownerPid.value) localStorage.setItem(activeSessionKey(ownerPid.value), session.id)
+  }
+}
+
+async function syncSessionToServer(session: StoredSession) {
+  if (busy.value || unmounted || !ownerPid.value) return
+  const body = buildSyncBody(session)
+  if (!body) return
+  try {
+    if (!session.serverBacked) {
+      const created = await createChatSession(body)
+      mergeDetailIntoSession(session, mapDetailToStored(created))
+    } else if (session.revision != null) {
+      const updated = await putChatSession(session.id, { ...body, revision: session.revision })
+      mergeDetailIntoSession(session, mapDetailToStored(updated))
+    }
+  } catch (e) {
+    const quota = quotaMessage(e)
+    if (quota) {
+      MessagePlugin.warning(quota)
+      return
+    }
+    if (e instanceof ChatHttpError && e.status === 409 && session.serverBacked) {
+      try {
+        const fresh = await getChatSession(session.id)
+        mergeDetailIntoSession(session, mapDetailToStored(fresh))
+        MessagePlugin.info('会话已在其他窗口更新，已同步最新内容')
+      } catch {
+        MessagePlugin.error('会话同步失败，请稍后重试')
+      }
+      return
+    }
+    if (!(e instanceof ChatHttpError && e.status === 401)) {
+      MessagePlugin.error(e instanceof Error ? e.message : '会话同步失败')
+    }
+  }
+}
+
+function scheduleSync(sessionId?: string) {
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => {
+    const target = sessionId ? sessions.value.find((s) => s.id === sessionId) : currentSession.value
+    if (target) void syncSessionToServer(target)
+  }, 500)
 }
 
 function formatClock(d: Date): string {
@@ -129,9 +226,11 @@ function formatClock(d: Date): string {
 }
 
 function persist() {
-  if (unmounted || !ownerPid) return
+  if (unmounted || !ownerPid.value) return
   const nonEmpty = sessions.value.filter((s) => s.turns.length > 0)
-  saveStoredSessions(ownerPid, nonEmpty)
+  saveStoredSessions(ownerPid.value, nonEmpty)
+  const cur = currentSession.value
+  if (cur && buildSyncBody(cur) && !busy.value) scheduleSync(cur.id)
 }
 
 watch(mode, () => {
@@ -175,23 +274,22 @@ watch(selected, (next) => {
 })
 
 async function verifySession(session: StoredSession) {
+  if (session.id !== activeSessionId.value) return
   verifyController?.abort()
   const controller = new AbortController()
   verifyController = controller
   const targets = session.turns.filter((t) => t.answers.some((a) => a.complete && a.trace_id))
   if (!targets.length) return
-  for (const t of targets) {
-    t.verifying = true
-    t.verifyFailedTemporary = false
-  }
   await Promise.all(
     targets.map(async (turn) => {
+      turn.verifyFailedTemporary = false
       try {
         const traces = await Promise.all(
           turn.answers
             .filter((a) => a.complete && a.trace_id)
             .map(async (a) => ({ answer: a, trace: await liveTrace(a.trace_id, controller.signal) })),
         )
+        if (controller.signal.aborted || session.id !== activeSessionId.value) return
         for (const { answer, trace } of traces) {
           answer.citations = trace.citations_json
           const locByChunk = new Map(trace.citations_json.map((c) => [c.chunk_id, c.loc_meta]))
@@ -200,14 +298,10 @@ async function verifySession(session: StoredSession) {
             if (freshLoc) ch.loc_meta = freshLoc
           }
         }
-        if (!controller.signal.aborted) {
-          turn.verifying = false
-          turn.verifyFailedTemporary = false
-        }
+        turn.verifyFailedTemporary = false
       } catch (e) {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || session.id !== activeSessionId.value) return
         if (e instanceof ChatHttpError && [401, 403, 404, 410].includes(e.status)) {
-          turn.verifying = false
           turn.verifyFailedTemporary = false
           const clearedTraces = new Set(turn.answers.map((a) => a.trace_id))
           turn.answers = []
@@ -217,13 +311,12 @@ async function verifySession(session: StoredSession) {
             inlineSource.value = undefined
           persist()
         } else {
-          turn.verifying = true
           turn.verifyFailedTemporary = true
         }
       }
     }),
   )
-  if (!controller.signal.aborted) persist()
+  if (!controller.signal.aborted && session.id === activeSessionId.value) persist()
 }
 
 function startNewSession(kbPids = selected.value) {
@@ -258,6 +351,7 @@ function selectSession(session: StoredSession) {
   }
   syncingSession = true
   activeSessionId.value = session.id
+  if (ownerPid.value) localStorage.setItem(activeSessionKey(ownerPid.value), session.id)
   const validKbs = session.kbPids.filter((id) => kbs.value.some((k) => k.public_id === id))
   selected.value = validKbs.length ? validKbs : kbs.value.slice(0, 1).map((k) => k.public_id)
   mode.value = session.mode
@@ -279,12 +373,42 @@ function removeSession(id: string) {
   if (busy.value) return
   const idx = sessions.value.findIndex((s) => s.id === id)
   if (idx < 0) return
+  const removed = sessions.value[idx]
   sessions.value.splice(idx, 1)
+  if (removed.serverBacked) void deleteChatSession(removed.id).catch(() => MessagePlugin.error('删除会话失败'))
   persist()
   if (activeSessionId.value === id) {
     if (sessions.value.length) selectSession(sessions.value[0])
     else startNewSession(selected.value)
   }
+}
+
+async function migrateLocalToServer(allowedIds: Set<string>, serverTotal: number) {
+  const pid = ownerPid.value
+  if (!pid || localStorage.getItem(migrationKey(pid))) return
+  const local = loadStoredSessions(pid)
+    .map((s) => ({
+      ...s,
+      kbPids: s.kbPids.filter((id) => allowedIds.has(id)),
+    }))
+    .filter((s) => s.kbPids.length > 0 && s.turns.length > 0)
+  if (!local.length || serverTotal > 0) {
+    localStorage.setItem(migrationKey(pid), '1')
+    return
+  }
+  for (const raw of local) {
+    const body = buildSyncBody(raw)
+    if (!body) continue
+    try {
+      await createChatSession(body)
+    } catch (e) {
+      if (quotaMessage(e)) {
+        MessagePlugin.warning(QUOTA_MESSAGE)
+        break
+      }
+    }
+  }
+  localStorage.setItem(migrationKey(pid), '1')
 }
 
 async function loadLibraries() {
@@ -294,30 +418,34 @@ async function loadLibraries() {
     kbs.value = await libraries()
     const allowedIds = new Set(kbs.value.map((k) => k.public_id))
     const defaultKbs = kbs.value.slice(0, 1).map((k) => k.public_id)
-    const restored = loadStoredSessions(ownerPid)
-      .map((s) =>
-        reactive<StoredSession>({
-          ...s,
-          kbPids: s.kbPids.filter((id) => allowedIds.has(id)),
-          turns: s.turns.map((t) =>
-            reactive<StoredTurn>({
-              ...t,
-              verifying: t.answers.some((a) => a.complete && !!a.trace_id),
-              answers: t.answers.map((a) => reactive({ ...a })),
-            }),
-          ),
-        }),
-      )
+    let remote = await listChatSessions(true)
+    await migrateLocalToServer(allowedIds, remote.total)
+    remote = await listChatSessions(true)
+    const restored = remote.items
+      .map((d) => mapDetailToStored(d))
+      .map((s) => ({
+        ...s,
+        kbPids: s.kbPids.filter((id) => allowedIds.has(id)),
+      }))
       .filter((s) => s.kbPids.length > 0 && s.turns.length > 0)
+      .map((s) => rehydrateSession(s))
 
     syncingSession = true
     selected.value = defaultKbs
     const fresh = makeSession(defaultKbs)
     sessions.value = [fresh, ...restored]
-    activeSessionId.value = fresh.id
-    nextTick(() => {
-      syncingSession = false
-    })
+    const savedActive = ownerPid.value ? localStorage.getItem(activeSessionKey(ownerPid.value)) : null
+    const pick =
+      (savedActive && sessions.value.find((s) => s.id === savedActive)) ||
+      restored[0] ||
+      fresh
+    activeSessionId.value = pick.id
+    if (pick !== fresh) selectSession(pick)
+    else {
+      nextTick(() => {
+        syncingSession = false
+      })
+    }
   } catch (e) {
     loadError.value = errorMessage(e)
   } finally {
@@ -338,6 +466,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   unmounted = true
+  if (syncTimer) clearTimeout(syncTimer)
   window.removeEventListener('resize', handleViewportResize)
   activeController?.abort()
   verifyController?.abort()
@@ -474,8 +603,18 @@ watch(
 
 function clearTurns() {
   if (busy.value || !currentSession.value) return
-  currentSession.value.turns = []
-  currentSession.value.title = '新对话'
+  const session = currentSession.value
+  if (session.serverBacked) {
+    const sid = session.id
+    void deleteChatSession(sid)
+      .catch(() => MessagePlugin.error('清空会话失败'))
+      .finally(() => {
+        session.serverBacked = false
+        session.revision = undefined
+      })
+  }
+  session.turns = []
+  session.title = '新对话'
   focusedTurnId.value = undefined
   focusedAnswerIdx.value = 0
   activeCite.value = undefined
@@ -493,7 +632,7 @@ function sendOnEnter(_value: string | number, context: { e: KeyboardEvent }) {
 }
 
 function canShowFollowUps(turn: StoredTurn, isLast: boolean): boolean {
-  if (!isLast || busy.value || turn.verifying || turn.answers.length !== 1) return false
+  if (!isLast || busy.value || turn.answers.length !== 1) return false
   const ans = turn.answers[0]
   return ans.complete && !ans.refused && ans.citations.length > 0
 }
@@ -689,15 +828,12 @@ function canShowFollowUps(turn: StoredTurn, isLast: boolean): boolean {
               @click="focusedTurnId = turn.id"
             >
               <h2 class="question">{{ turn.question }}</h2>
-              <p v-if="turn.verifying" class="verifying-banner" role="status">
+              <p v-if="turn.error" class="turn-alert" role="alert">{{ turn.error }}</p>
+              <p v-else-if="turn.verifyFailedTemporary" class="verifying-banner" role="status">
                 <CheckCircleIcon />
-                <span>{{
-                  turn.verifyFailedTemporary
-                    ? '引用权限核验请求暂时失败，未展示缓存内容'
-                    : '正在核验引用源文档权限与活体状态…'
-                }}</span>
+                <span>引用权限核验暂时失败，当前展示为缓存内容</span>
                 <button
-                  v-if="turn.verifyFailedTemporary && currentSession"
+                  v-if="currentSession"
                   type="button"
                   class="link"
                   @click.stop="verifySession(currentSession)"
@@ -705,8 +841,7 @@ function canShowFollowUps(turn: StoredTurn, isLast: boolean): boolean {
                   重试核验
                 </button>
               </p>
-              <p v-else-if="turn.error" class="turn-alert" role="alert">{{ turn.error }}</p>
-              <template v-else>
+              <template v-if="turn.answers.length">
                 <div class="results" :class="{ paired: turn.answers.length === 2 }">
                   <AnswerCard
                     v-for="(a, aIdx) in turn.answers"
@@ -775,11 +910,11 @@ function canShowFollowUps(turn: StoredTurn, isLast: boolean): boolean {
         v-if="!hideDesktopEvidence"
         class="desktop-evidence"
         :question="focusedTurn?.question"
-        :answers="focusedTurn?.verifying ? [] : (focusedTurn?.answers ?? [])"
+        :answers="focusedTurn?.answers ?? []"
         v-model:answer-index="focusedAnswerIdx"
         :doc-total="selectedDocTotal"
         :active-cite="activeCite"
-        :inline-source="focusedTurn?.verifying ? undefined : inlineSource"
+        :inline-source="inlineSource"
         @open-source="({ answer, citation }) => openCitation(answer, citation, focusedTurn?.id, focusedAnswerIdx)"
         @expand-source="({ answer, citation }) => openCitation(answer, citation, focusedTurn?.id, focusedAnswerIdx, true)"
         @clear-source="inlineSource = undefined"
@@ -838,7 +973,7 @@ function canShowFollowUps(turn: StoredTurn, isLast: boolean): boolean {
         class="drawer-evidence-pane"
         closable
         :question="focusedTurn?.question"
-        :answers="focusedTurn?.verifying ? [] : (focusedTurn?.answers ?? [])"
+        :answers="focusedTurn?.answers ?? []"
         v-model:answer-index="focusedAnswerIdx"
         :doc-total="selectedDocTotal"
         :active-cite="activeCite"

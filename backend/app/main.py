@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1 import auth, chat, dashboard, documents, graph, kbs, wiki
+from app.api.v1 import auth, chat, chat_sessions, dashboard, documents, graph, kbs, wiki
 from app.api.v1 import eval as evaluation
 from app.core.db import configure_event_loop, get_engine
 from app.core.errors import install_errors
@@ -109,6 +109,7 @@ for router in (
     graph.router,
     wiki.router,
     chat.router,
+    chat_sessions.router,
     evaluation.router,
 ):
     app.include_router(router, prefix="/api/v1")

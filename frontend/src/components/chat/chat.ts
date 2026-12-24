@@ -63,6 +63,10 @@ export interface StoredSession {
   otherMode: Mode
   updatedAt: string
   turns: StoredTurn[]
+  /** 服务端乐观锁版本，仅已落库会话有值 */
+  revision?: number
+  /** 是否已在服务端创建 */
+  serverBacked?: boolean
 }
 
 export function emptyAnswer(mode: Mode): Answer {
@@ -274,14 +278,22 @@ export function promptsForLibraries(selectedLibs: Library[], restricted = false)
   return list
 }
 
-function sessionStorageKey(userPublicId: string) {
+function localStorageKey(userPublicId: string) {
   return `anchorkb.chat.sessions.${userPublicId}`
+}
+
+export function migrationKey(userPublicId: string) {
+  return `anchorkb.chat.migrated.v1.${userPublicId}`
+}
+
+export function activeSessionKey(userPublicId: string) {
+  return `anchorkb.chat.active.${userPublicId}`
 }
 
 export function loadStoredSessions(userPublicId?: string): StoredSession[] {
   if (!userPublicId) return []
   try {
-    const raw = JSON.parse(sessionStorage.getItem(sessionStorageKey(userPublicId)) || '[]')
+    const raw = JSON.parse(localStorage.getItem(localStorageKey(userPublicId)) || '[]')
     if (!Array.isArray(raw)) return []
     return raw.slice(0, 15).filter(
       (item): item is StoredSession =>
@@ -305,7 +317,7 @@ export function saveStoredSessions(userPublicId: string | undefined, sessions: S
         .filter((t) => t.answers.every((a) => a.complete) || !!t.error)
         .map((t) => ({ ...t, verifying: false })),
     }))
-    sessionStorage.setItem(sessionStorageKey(userPublicId), JSON.stringify(clean))
+    localStorage.setItem(localStorageKey(userPublicId), JSON.stringify(clean))
   } catch {
     /* Ignore quota errors in private browsing */
   }
@@ -314,7 +326,7 @@ export function saveStoredSessions(userPublicId: string | undefined, sessions: S
 export function clearStoredSessions(userPublicId?: string) {
   if (!userPublicId) return
   try {
-    sessionStorage.removeItem(sessionStorageKey(userPublicId))
+    localStorage.removeItem(localStorageKey(userPublicId))
   } catch {
     /* Ignore storage errors */
   }

@@ -196,8 +196,9 @@ def test_fast_path_sse_trace_and_isolation(lab, conn, accounts):
         trace["hydrated_chunk_ids"] == [chunk["chunk_id"]] and trace["prompt_tokens"] == done["prompt_tokens"]
     )
     assert conn.execute(
-        "SELECT mode,intent,refused FROM query_traces WHERE public_id=%s", (done["trace_id"],)
-    ).fetchone() == ("agentic", "simple_fact", False)
+        "SELECT mode,intent,refused,answer_text FROM query_traces WHERE public_id=%s",
+        (done["trace_id"],),
+    ).fetchone() == ("agentic", "simple_fact", False, "生产超时为 30 秒[1]。\n请核对生产环境[1]。")
     assert kb.client.delete(f"{BASE}/documents/{kb.doc}", headers=kb.owner).status_code == 200
     assert kb.client.get(url, headers=kb.owner).status_code == 404
 

@@ -418,6 +418,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chat Sessions */
+        get: operations["list_chat_sessions_api_v1_chat_sessions_get"];
+        put?: never;
+        /** Create Chat Session */
+        post: operations["create_chat_session_api_v1_chat_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/sessions/{ses_pid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Chat Session */
+        get: operations["get_chat_session_api_v1_chat_sessions__ses_pid__get"];
+        /** Replace Chat Session */
+        put: operations["replace_chat_session_api_v1_chat_sessions__ses_pid__put"];
+        post?: never;
+        /** Delete Chat Session */
+        delete: operations["delete_chat_session_api_v1_chat_sessions__ses_pid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/eval/runs": {
         parameters: {
             query?: never;
@@ -557,6 +594,143 @@ export interface components {
              * @enum {string}
              */
             mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+        };
+        /** ChatSessionDetail */
+        ChatSessionDetail: {
+            /** Public Id */
+            public_id: string;
+            /** Title */
+            title: string;
+            /** Kb Pids */
+            kb_pids: string[];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /** Paired */
+            paired: boolean;
+            /**
+             * Other Mode
+             * @enum {string}
+             */
+            other_mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /** Turn Count */
+            turn_count: number;
+            /** Revision */
+            revision: number;
+            /**
+             * Sort Key
+             * Format: date-time
+             */
+            sort_key: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Turns */
+            turns: components["schemas"]["SessionTurn"][];
+        };
+        /** ChatSessionList */
+        ChatSessionList: {
+            /** Items */
+            items: (components["schemas"]["ChatSessionSummary"] | components["schemas"]["ChatSessionDetail"])[];
+            /** Total */
+            total: number;
+        };
+        /** ChatSessionReplace */
+        ChatSessionReplace: {
+            /** Title */
+            title: string;
+            /** Kb Pids */
+            kb_pids: string[];
+            /**
+             * Mode
+             * @default agentic
+             * @enum {string}
+             */
+            mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /**
+             * Paired
+             * @default false
+             */
+            paired: boolean;
+            /**
+             * Other Mode
+             * @default naive
+             * @enum {string}
+             */
+            other_mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /** Sort Key */
+            sort_key?: string | null;
+            /** Turns */
+            turns: components["schemas"]["SessionTurn"][];
+            /** Revision */
+            revision: number;
+        };
+        /** ChatSessionSummary */
+        ChatSessionSummary: {
+            /** Public Id */
+            public_id: string;
+            /** Title */
+            title: string;
+            /** Kb Pids */
+            kb_pids: string[];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /** Paired */
+            paired: boolean;
+            /**
+             * Other Mode
+             * @enum {string}
+             */
+            other_mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /** Turn Count */
+            turn_count: number;
+            /** Revision */
+            revision: number;
+            /**
+             * Sort Key
+             * Format: date-time
+             */
+            sort_key: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ChatSessionWrite */
+        ChatSessionWrite: {
+            /** Title */
+            title: string;
+            /** Kb Pids */
+            kb_pids: string[];
+            /**
+             * Mode
+             * @default agentic
+             * @enum {string}
+             */
+            mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /**
+             * Paired
+             * @default false
+             */
+            paired: boolean;
+            /**
+             * Other Mode
+             * @default naive
+             * @enum {string}
+             */
+            other_mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /** Sort Key */
+            sort_key?: string | null;
+            /** Turns */
+            turns: components["schemas"]["SessionTurn"][];
         };
         /** Citation */
         Citation: {
@@ -822,7 +996,7 @@ export interface components {
         /** Login */
         Login: {
             /** Email */
-            email: string | ("demo-admin@anchorkb.local" | "demo-viewer@anchorkb.local");
+            email: string | ("admin@rag.com" | "viewer@rag.com");
             /**
              * Password
              * Format: password
@@ -855,12 +1029,12 @@ export interface components {
         /** MemberKey */
         MemberKey: {
             /** Email */
-            email: string | ("demo-admin@anchorkb.local" | "demo-viewer@anchorkb.local");
+            email: string | ("admin@rag.com" | "viewer@rag.com");
         };
         /** MemberWrite */
         MemberWrite: {
             /** Email */
-            email: string | ("demo-admin@anchorkb.local" | "demo-viewer@anchorkb.local");
+            email: string | ("admin@rag.com" | "viewer@rag.com");
             /**
              * Role
              * @enum {string}
@@ -1024,7 +1198,7 @@ export interface components {
         /** Register */
         Register: {
             /** Email */
-            email: string | ("demo-admin@anchorkb.local" | "demo-viewer@anchorkb.local");
+            email: string | ("admin@rag.com" | "viewer@rag.com");
             /**
              * Password
              * Format: password
@@ -1116,6 +1290,63 @@ export interface components {
             summary_json: {
                 [key: string]: unknown;
             };
+        };
+        /** SessionAnswer */
+        SessionAnswer: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "naive" | "hybrid" | "hybrid_wiki_graph" | "agentic";
+            /**
+             * Answer
+             * @default
+             */
+            answer: string;
+            /**
+             * Trace Id
+             * @default
+             */
+            trace_id: string;
+            /** Intent */
+            intent?: string | null;
+            /** Chunks */
+            chunks?: components["schemas"]["HydratedChunk"][];
+            /** Citations */
+            citations?: components["schemas"]["Citation"][];
+            /** Refused */
+            refused?: boolean | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
+            /** Route Path */
+            route_path?: {
+                [key: string]: unknown;
+            }[];
+            /** Sources */
+            sources?: string[];
+            /**
+             * Complete
+             * @default false
+             */
+            complete: boolean;
+        };
+        /** SessionTurn */
+        SessionTurn: {
+            /** Id */
+            id: number;
+            /** Question */
+            question: string;
+            /** Answers */
+            answers?: components["schemas"]["SessionAnswer"][];
+            /**
+             * Error
+             * @default
+             */
+            error: string;
         };
         /** StageTelemetry */
         StageTelemetry: {
@@ -2256,6 +2487,166 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TraceDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_chat_sessions_api_v1_chat_sessions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                include_payload?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSessionList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_chat_session_api_v1_chat_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatSessionWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSessionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chat_session_api_v1_chat_sessions__ses_pid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ses_pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSessionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_chat_session_api_v1_chat_sessions__ses_pid__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ses_pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatSessionReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSessionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_chat_session_api_v1_chat_sessions__ses_pid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ses_pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

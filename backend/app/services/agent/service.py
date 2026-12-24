@@ -48,9 +48,9 @@ async def save_trace(user, request, trace_id, state, elapsed, model, refs):
         await db.execute(
             text("""
             INSERT INTO query_traces(public_id,user_id,allowed_kb_ids,mode,query_text,intent,
-              route_path,hydrated_chunk_ids,citations_json,refused,latency_ms,prompt_tokens,completion_tokens)
+              route_path,hydrated_chunk_ids,answer_text,citations_json,refused,latency_ms,prompt_tokens,completion_tokens)
             VALUES (:pid,:user,:allowed,:mode,:query,:intent,
-                    CAST(:path AS jsonb),:chunks,CAST(:refs AS jsonb),
+                    CAST(:path AS jsonb),:chunks,:answer,CAST(:refs AS jsonb),
                     :refused,:elapsed,:prompt,:completion)
         """),
             {
@@ -62,6 +62,7 @@ async def save_trace(user, request, trace_id, state, elapsed, model, refs):
                 "intent": state["intent"],
                 "path": encode(state["route_path"]),
                 "chunks": [h.chunk_id for h in chunks],
+                "answer": state["answer"],
                 "refs": encode(refs),
                 "refused": state["refused"],
                 "elapsed": elapsed,

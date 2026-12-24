@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 Role = Literal["viewer", "editor", "admin", "owner"]
 # email-validator reserves .local; preview identities still use normal password and membership checks.
-AccountEmail = EmailStr | Literal["demo-admin@anchorkb.local", "demo-viewer@anchorkb.local"]
+AccountEmail = EmailStr | Literal["admin@rag.com", "viewer@rag.com"]
 
 
 class Input(BaseModel):
