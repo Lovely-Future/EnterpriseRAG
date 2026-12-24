@@ -8,6 +8,8 @@ Python、FastAPI、Vue3、PostgreSQL（pgvector）、LangGraph、Element Plus、
 
 **核心逻辑：**
 
+v1.0.0版本：
+
 - 两速数据入库：
 
     快速路径：按源数据文档格式切分逻辑块，通过切片hash校验（复用未改切片）写入向量和分词，事务提交后即可查询；
@@ -40,6 +42,12 @@ Python、FastAPI、Vue3、PostgreSQL（pgvector）、LangGraph、Element Plus、
 - 四档质量评测：
 
     基于四种检索策略：纯向量、混合、图谱/百科、智能体，平均Recall@5从92.31%提升到99.36%，MRR排名从0.901提升到0.968；智能体相对纯向量平均延迟多1.3秒、Token成本增多约20%；
+
+v1.0.1版本：
+
+- 增加用户会话的持久化存储功能，保证登出登录后，用户会话的恢复；会话恢复通过整合落库的会话记录和trace中记录的切片实现；
+
+- 消融评测界面中，优化创建评测运行时，界面阻塞问题，以及界面展示等待效果；
 
 **整体架构：**
 <img width="1128" height="538" alt="架构" src="https://github.com/user-attachments/assets/d9c943bc-f956-400f-841c-6a104ef0a050" />
